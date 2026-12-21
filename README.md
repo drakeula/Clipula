@@ -6,8 +6,8 @@ A tiny replay-buffer clipper for macOS. It keeps the last few minutes of your ga
 
 Requires macOS 15 or later. Works on Apple silicon and Intel Macs.
 
-1. Download `Clipula.zip` from the [latest release](https://github.com/drakeula/Clipula/releases/latest).
-2. Unzip it and drag `Clipula.app` into your Applications folder.
+1. Download `Clipula.dmg` from the [latest release](https://github.com/drakeula/Clipula/releases/latest).
+2. Open it and drag Clipula onto the Applications folder.
 3. Open Clipula. macOS will block it the first time, because the app isn't signed with an Apple developer certificate. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
 4. When macOS asks for Screen Recording permission, turn it on, then reopen Clipula.
 
