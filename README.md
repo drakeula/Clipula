@@ -21,7 +21,7 @@ The app is ad-hoc signed, so macOS treats each new build as a new app. After you
 
 ## Features
 
-- **Save the last 5, 10 or 15 minutes** with `⌃⌥1`, `⌃⌥2` or `⌃⌥3`. Lengths from 1 to 30 minutes, and any hotkey you like, can be set in Settings.
+- **Save the last few minutes with a hotkey.** Choose clip lengths from 1 to 30 minutes and set any hotkey you like for each one in Settings.
 - **Record the whole screen or one app.** In app mode it follows the game's window, so clips keep recording when you tab out or the game switches from its launcher to the game window.
 - **Game audio and microphone**, mixed into one track when the clip is saved. You can record audio from the chosen app only, or from every app except the ones you exclude.
 - **Four quality presets**, from High (1080p60, about 10 Mbps) to Tiny (720p30, about 2 Mbps), in HEVC or H.264.
