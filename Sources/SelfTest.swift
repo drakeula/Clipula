@@ -90,7 +90,37 @@ enum SelfTest {
         let micOff = micClickT - (flashT + micClickAt - flashAt)
         check(micClickT >= 0 && abs(micOff) < 0.03, "mic in sync with video (off by \(Int(micOff * 1000)) ms)")
         check(l > 100 && r > 100, "mic mixed into both channels (energy L=\(Int(l)) R=\(Int(r)))")
+
+        // The screen freezes after 2 s while audio continues: the clip must still cover all 10 s.
+        let still = BufferWriter(dir: dir.appendingPathComponent("still"))
+        feedStill(still)
+        blocking { await still.finish() }
+        blocking { do { try await still.saveClip(seconds: 60, to: out) } catch { check(false, "save: \(error)") } }
+        let video = blocking { try! await AVURLAsset(url: out).loadTracks(withMediaType: .video)[0].load(.timeRange).duration.seconds }
+        check(video > 9, "frozen screen keeps recording (got \(f(video)) of 10 s)")
+
+        // The disk stops accepting segments: reported exactly once.
+        var failures = 0
+        still.onFailure = { _ in failures += 1 }
+        try! FileManager.default.removeItem(at: still.dir)
+        feedStill(still)
+        sleep(1)  // segments are written in the background
+        check(failures == 1, "disk failure is reported once (got \(failures))")
         print("SELFTEST PASS")
+    }
+
+    /// 10 s of audio, with video that stops changing after 2 s.
+    static func feedStill(_ buf: BufferWriter) {
+        buf.waitForEncoder = true
+        try! buf.start(.init(width: 640, height: 360, fps: 30, bitrate: 2_000_000, hevc: true, systemAudio: true, mic: false))
+        let silence = [Float](repeating: 0, count: 3200)  // 1/30 s, stereo
+        for n in 0..<300 {
+            let at = time(1000 + Double(n) / 30)
+            buf.queue.sync {
+                if n < 60 { buf.appendVideo(makeFrame(30), at: at) } else if n % 30 == 0 { buf.repeatFrameIfStill(now: at) }
+                buf.appendAudio(makePCM(silence, channels: 2, rate: 48_000, at: at)!, mic: false)
+            }
+        }
     }
 
     static func f(_ x: Double) -> String { String(format: "%.2f", x) }

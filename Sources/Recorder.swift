@@ -12,29 +12,45 @@ import AppKit
     private var loop: Task<Void, Never>?
     private var current: Prefs.Capture?
     private var windowID: CGWindowID?  // the captured window, in app mode
+    private var exclusions: Task<Void, Never>?
 
     init(buffer: BufferWriter) {
         self.buffer = buffer
         super.init()
+        buffer.onFailure = { [weak self] e in
+            Task { @MainActor in
+                guard let self, let c = self.current else { return }
+                self.start(c, after: e)
+            }
+        }
         // macOS 27 no longer calls didStopWithError when the captured app quits, so watch for it ourselves.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                           object: nil, queue: .main) { [weak self] n in
             guard let a = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let id = a.bundleIdentifier ?? a.executableURL?.path
+            let id = a.clipID
             MainActor.assumeIsolated {
                 // Empty streams = already restarting (didStopWithError on older macOS) or waiting for launch.
                 guard let self, !self.streams.isEmpty, let c = self.current, c.source == .app, c.appBundleID == id else { return }
-                Task { await self.start(c) }
+                self.start(c)
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
+                                                          object: nil, queue: .main) { [weak self] n in
+            guard let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.clipID else { return }
+            MainActor.assumeIsolated {
+                guard let self, let c = self.current, c.excluded[id] != nil else { return }
+                self.refreshExclusions(c)
             }
         }
     }
 
     /// (Re)starts capture. Keeps retrying (e.g. waiting for the chosen app to launch) until it records.
-    func start(_ c: Prefs.Capture) async {
-        await stop()
+    /// After a failure, shows it for a moment first.
+    func start(_ c: Prefs.Capture, after failure: Error? = nil) {
         current = c
-        onStatus(.starting)
-        loop = Task {
+        onStatus(failure.map { .error($0.localizedDescription) } ?? .starting)
+        replaceLoop { [self] in
+            if failure != nil { try? await Task.sleep(for: .seconds(2)) }
             while !Task.isCancelled {
                 let s: Status
                 do { s = try await begin(c) } catch { await teardown(); s = .error(error.localizedDescription) }
@@ -46,18 +62,26 @@ import AppKit
         }
     }
 
-    func pause() async {
+    func pause() {
         current = nil
-        await stop()
         onStatus(.paused)
+        replaceLoop {}
     }
 
-    private func stop() async {
-        loop?.cancel(); loop = nil
-        await teardown()
+    /// Cancels the previous start/pause and waits for it to end before running `body`, so two can never overlap.
+    private func replaceLoop(_ body: @escaping @MainActor () async -> Void) {
+        let old = loop
+        old?.cancel()
+        loop = Task {
+            await old?.value
+            await teardown()
+            guard !Task.isCancelled else { return }
+            await body()
+        }
     }
 
     private func teardown() async {
+        exclusions?.cancel()
         let s = streams; streams = []
         for x in s { try? await x.stopCapture() }
         await buffer.finish()
@@ -82,6 +106,34 @@ import AppKit
         }
     }
 
+    /// The audio filter only knows the apps that were open when it was made, so remake it when an excluded app shows up.
+    /// A new app can take a while to be listed; gives up after 30 s.
+    private func refreshExclusions(_ c: Prefs.Capture) {
+        exclusions?.cancel()
+        guard c.systemAudio, c.excludeApps, !(c.source == .app && c.appAudioOnly) else { return }
+        exclusions = Task {
+            var applied: Set<pid_t> = []
+            for _ in 0..<30 {
+                let running = Set(NSWorkspace.shared.runningApplications.filter { $0.clipID.map { c.excluded[$0] != nil } ?? false }
+                    .map(\.processIdentifier))
+                if let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false),
+                   !Task.isCancelled, streams.count == 2, let display = content.displays.first {
+                    let skip = Self.skippedApps(c, content), pids = Set(skip.map(\.processID))
+                    let filter = SCContentFilter(display: display, excludingApplications: skip, exceptingWindows: [])
+                    if pids != applied, (try? await streams[1].updateContentFilter(filter)) != nil { applied = pids }
+                    if running.isSubset(of: applied) { return }
+                }
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+        }
+    }
+
+    /// Apps left out of system audio: Clipula itself, plus the ones excluded in Settings.
+    private static func skippedApps(_ c: Prefs.Capture, _ content: SCShareableContent) -> [SCRunningApplication] {
+        content.applications.filter { $0.processID == getpid() || (c.excludeApps && c.excluded[$0.clipID] != nil) }
+    }
+
     /// The app's biggest visible window, or its biggest window if it's all hidden (tabbed out, other Space).
     private static func mainWindow(of id: String, in windows: [SCWindow]) -> SCWindow? {
         let mine = windows.filter { $0.windowLayer == 0 && $0.frame.height > 100 && $0.owningApplication?.clipID == id }
@@ -95,6 +147,7 @@ import AppKit
             return .needsPermission
         }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        try Task.checkCancellation()  // paused or restarted meanwhile: keep the buffer
         let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
 
         let display: SCDisplay
@@ -105,8 +158,9 @@ import AppKit
                   let app = content.applications.first(where: { $0.clipID == id }),
                   let win = Self.mainWindow(of: id, in: content.windows)
             else { return .waiting(c.appName ?? "app") }
-            display = content.displays.first { $0.frame.contains(CGPoint(x: win.frame.midX, y: win.frame.midY)) }
-                ?? content.displays.first!
+            guard let d = content.displays.first(where: { $0.frame.contains(CGPoint(x: win.frame.midX, y: win.frame.midY)) })
+                ?? content.displays.first else { throw BufferWriter.ClipError.failed("No display found") }
+            display = d
             // The window itself, not "this display, only this app": that sends no frames while you're tabbed out.
             videoFilter = SCContentFilter(desktopIndependentWindow: win)
             windowID = win.windowID
@@ -140,8 +194,7 @@ import AppKit
             if let target, c.appAudioOnly {
                 audioFilter = SCContentFilter(display: display, including: [target], exceptingWindows: [])
             } else {
-                let skip = c.excludeApps ? content.applications.filter { c.excluded[$0.clipID] != nil } : []
-                audioFilter = SCContentFilter(display: display, excludingApplications: me + skip, exceptingWindows: [])
+                audioFilter = SCContentFilter(display: display, excludingApplications: Self.skippedApps(c, content), exceptingWindows: [])
             }
             let ac = SCStreamConfiguration()
             ac.width = 2; ac.height = 2  // audio-only stream; video here is discarded
@@ -156,6 +209,7 @@ import AppKit
             streams.append(s)
         }
         for s in streams { try await s.startCapture() }
+        refreshExclusions(c)  // catches apps that opened while starting
         return .recording
     }
 
@@ -178,9 +232,14 @@ import AppKit
     nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         Task { @MainActor in
             guard self.streams.contains(stream), let c = self.current else { return }
-            await self.start(c)
+            self.start(c)
         }
     }
+}
+
+extension NSRunningApplication {
+    /// Bundle ID, or the program's path for bare executables with none (e.g. PokeMMO).
+    var clipID: String? { bundleIdentifier ?? executableURL?.path }
 }
 
 extension SCWindow {
@@ -188,7 +247,7 @@ extension SCWindow {
 }
 
 extension SCRunningApplication {
-    /// Bundle ID, or the program's path for bare executables with none (e.g. PokeMMO). Matches `pickableApps` ids.
+    /// Same id as `NSRunningApplication.clipID`.
     var clipID: String {
         bundleIdentifier.isEmpty ? NSRunningApplication(processIdentifier: processID)?.executableURL?.path ?? "" : bundleIdentifier
     }

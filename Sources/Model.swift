@@ -182,7 +182,11 @@ final class Hotkeys {
         Hotkeys.shared.onPress = { i in MainActor.assumeIsolated { AppModel.shared.saveClip(i) } }
         registerHotkeys()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            MainActor.assumeIsolated { let m = AppModel.shared; if m.buffered != m.buffer.bufferedSeconds { m.buffered = m.buffer.bufferedSeconds } }
+            MainActor.assumeIsolated {
+                let m = AppModel.shared, b = m.buffer
+                if m.buffered != b.bufferedSeconds { m.buffered = b.bufferedSeconds }
+                b.queue.async { b.repeatFrameIfStill() }
+            }
         }
         refreshRecents()
     }
@@ -192,8 +196,8 @@ final class Hotkeys {
     func launch() {
         if prefs.autoStart { resume() } else { status = .paused; onChromeChange() }
     }
-    func resume() { Task { await recorder.start(prefs.capture) } }
-    func pause() { Task { await recorder.pause() } }
+    func resume() { recorder.start(prefs.capture) }
+    func pause() { recorder.pause() }
 
     private func prefsChanged(from old: Prefs) {
         prefs.save()
@@ -273,7 +277,7 @@ final class Hotkeys {
     }
 
     private func notify(_ title: String, _ body: String, _ url: URL?) {
-        guard prefs.notify else { return }
+        guard prefs.notify || url == nil else { return }  // failures always show
         let c = UNMutableNotificationContent()
         c.title = title; c.body = body
         if let url { c.userInfo = ["path": url.path] }
@@ -285,7 +289,7 @@ final class Hotkeys {
 func pickableApps(including saved: [String: String] = [:]) -> [(id: String, name: String)] {
     var all = saved
     for a in NSWorkspace.shared.runningApplications where a.activationPolicy == .regular {
-        if let id = a.bundleIdentifier ?? a.executableURL?.path, id != Bundle.main.bundleIdentifier { all[id] = a.localizedName ?? id }
+        if let id = a.clipID, id != Bundle.main.bundleIdentifier { all[id] = a.localizedName ?? id }
     }
     return all.map { (id: $0.key, name: $0.value) }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 }

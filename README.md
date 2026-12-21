@@ -37,7 +37,7 @@ The app is ad-hoc signed, so macOS treats each new build as a new app. After you
 
 ## How it stays so light
 
-Clipula is about 1,600 lines of Swift with no third-party dependencies. The installed app is 1.4 MB. Nearly all of the heavy work goes to parts of macOS that are built for it:
+Clipula is about 1,700 lines of Swift with no third-party dependencies. The installed app is 1.4 MB. Nearly all of the heavy work goes to parts of macOS that are built for it:
 
 - **ScreenCaptureKit** captures the frames. That's the same framework macOS uses for its own screen recording, and it hands Clipula frames that are already sized and in the right color format.
 - **The Mac's hardware video encoder** compresses them, through AVFoundation, so encoding mostly happens on the media engine instead of the CPU.

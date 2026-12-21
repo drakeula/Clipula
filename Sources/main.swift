@@ -4,7 +4,7 @@ import UserNotifications
 
 if CommandLine.arguments.contains("--selftest") { SelfTest.run(); exit(0) }
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     static var shared: AppDelegate!
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -102,7 +102,14 @@ if CommandLine.arguments.contains("--selftest") { SelfTest.run(); exit(0) }
     @objc func showSettings() {
         popover.performClose(nil)
         settingsWindow = settingsWindow ?? makeWindow("Clipula Settings", SettingsView())
+        settingsWindow!.delegate = self
         present(settingsWindow!)
+    }
+
+    /// Closing a window doesn't trigger SwiftUI's onDisappear; removing its content does (stops the mic meter, restores hotkeys).
+    func windowWillClose(_ n: Notification) {
+        settingsWindow?.contentViewController = nil
+        settingsWindow = nil
     }
 
     private func makeWindow(_ title: String, _ view: some View) -> NSWindow {

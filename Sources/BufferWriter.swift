@@ -19,6 +19,8 @@ final class BufferWriter {
     let queue = DispatchQueue(label: "clipula.capture", qos: .userInteractive)
     let dir: URL
     var waitForEncoder = false  // self-test only: block instead of dropping frames
+    /// Called once per session, off the main thread, if the encoder or the disk fails while recording.
+    var onFailure: (Error) -> Void = { _ in }
 
     private let main: SegmentRing
     private let micRing: SegmentRing
@@ -31,6 +33,7 @@ final class BufferWriter {
     private var videoIn: AVAssetWriterInput?, sysIn: AVAssetWriterInput?, micIn: AVAssetWriterInput?
     private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
     private var base: CMTime?
+    private var lastFrame: (pb: CVPixelBuffer, pts: CMTime)?
 
     init(dir: URL) {
         self.dir = dir
@@ -38,6 +41,7 @@ final class BufferWriter {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         main = SegmentRing(dir: dir, prefix: "v")
         micRing = SegmentRing(dir: dir, prefix: "m")
+        for r in [main, micRing] { r.onWriteError = { [weak self] in self?.fail($0) } }
     }
 
     var maxSeconds: Double {
@@ -103,7 +107,7 @@ final class BufferWriter {
     /// Flushes the last segments. Buffered segments stay available for saving.
     func finish() async {
         let ws: [AVAssetWriter] = queue.sync {
-            defer { writer = nil; micWriter = nil; videoIn = nil; sysIn = nil; micIn = nil; adaptor = nil; base = nil }
+            defer { writer = nil; micWriter = nil; videoIn = nil; sysIn = nil; micIn = nil; adaptor = nil; base = nil; lastFrame = nil }
             lock.withLock { running = false }
             [videoIn, sysIn, micIn].forEach { $0?.markAsFinished() }
             return [writer, micWriter].compactMap { $0 }.filter { $0.status == .writing }
@@ -111,14 +115,32 @@ final class BufferWriter {
         for w in ws { await w.finishWriting() }
     }
 
+    private func fail(_ e: Error) {
+        guard lock.withLock({ defer { running = false }; return running }) else { return }
+        onFailure(e)
+    }
+
     // MARK: Appending (call on `queue`)
 
     func appendVideo(_ pb: CVPixelBuffer, at pts: CMTime) {
+        if let w = [writer, micWriter].first(where: { $0?.status == .failed }) {
+            return fail(w?.error ?? ClipError.failed("The encoder stopped"))
+        }
         guard let adaptor, let videoIn, writer?.status == .writing else { return }
+        if let lastFrame, pts <= lastFrame.pts { return }  // out-of-order frames would kill the encoder
         if base == nil { base = pts; lock.withLock { baseHost = pts.seconds } }
         while waitForEncoder && !videoIn.isReadyForMoreMediaData { usleep(1000) }
         guard videoIn.isReadyForMoreMediaData else { return }  // drop a frame rather than stall capture
         adaptor.append(pb, withPresentationTime: pts - base!)
+        lastFrame = (pb, pts)
+    }
+
+    /// macOS sends no frames while nothing on screen changes. Call every second: repeats the last frame so the
+    /// buffer (and the audio in it) keeps up. Dated 0.1 s back so a real frame already on its way still fits after it.
+    func repeatFrameIfStill(now: CMTime = CMClockGetTime(CMClockGetHostTimeClock())) {
+        let pts = now - CMTime(value: 1, timescale: 10)
+        guard let lastFrame, (pts - lastFrame.pts).seconds > 0.5 else { return }
+        appendVideo(lastFrame.pb, at: pts)
     }
 
     func appendAudio(_ sb: CMSampleBuffer, mic: Bool) {
@@ -298,6 +320,7 @@ final class SegmentRing: NSObject, AVAssetWriterDelegate {
     struct Segment { let url: URL; let start: Double; let end: Double; let starts: [AVMediaType: Double] }
     struct Joined { let url: URL; let range: ClosedRange<Double>; let starts: [AVMediaType: Double] }
 
+    var onWriteError: (Error) -> Void = { _ in }
     private let dir: URL, prefix: String
     private let lock = NSLock()
     private var segments: [Segment] = []
@@ -329,7 +352,7 @@ final class SegmentRing: NSObject, AVAssetWriterDelegate {
         lock.lock(); defer { lock.unlock() }
         seq += 1
         let url = dir.appendingPathComponent("\(prefix)\(seq).\(segmentType == .initialization ? "mp4" : "m4s")")
-        guard (try? data.write(to: url)) != nil else { return }
+        do { try data.write(to: url) } catch { onWriteError(error); return }
         if segmentType == .initialization { initURL = url; return }
         // Span across tracks that have media (the final flush can hold audio but zero video).
         let rs = (segmentReport?.trackReports ?? []).filter { $0.duration.seconds > 0 }
