@@ -2,8 +2,6 @@
 
 A tiny replay-buffer clipper for macOS. It keeps the last few minutes of your game recording in the background, and when something worth keeping happens you press a hotkey to save it as an MP4.
 
-No account, no uploads, no overlay, no launcher. It sits in your menu bar.
-
 ## Requirements
 
 - macOS 15 or later
