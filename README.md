@@ -4,6 +4,23 @@ A tiny replay-buffer clipper for macOS. It keeps the last few minutes of your ga
 
 No account, no uploads, no overlay, no launcher. It sits in your menu bar.
 
+## Requirements
+
+- macOS 15 or later
+- Swift 6 (Xcode or the Command Line Tools: `xcode-select --install`)
+
+## Install
+
+```sh
+git clone https://github.com/drakeula/Clipula.git
+cd Clipula
+./build.sh
+```
+
+`build.sh` builds a release version, runs Clipula's self-test, and installs `Clipula.app` to `/Applications`. The first time it runs, macOS asks for Screen Recording permission. Turn it on, then reopen the app.
+
+The app is ad-hoc signed, so macOS treats each new build as a new app. After you rebuild, you'll need to grant Screen Recording permission again, and the current buffer is cleared.
+
 ## Features
 
 - **Save the last 5, 10 or 15 minutes** with `⌃⌥1`, `⌃⌥2` or `⌃⌥3`. Lengths from 1 to 30 minutes, and any hotkey you like, can be set in Settings.
@@ -36,23 +53,6 @@ On an M5 Pro MacBook Pro, recording a game at the Small preset (1080p30) uses ab
 ## What it doesn't do
 
 Clipula is deliberately small. It doesn't upload or share clips, edit beyond trimming, stream, take screenshots or run on Windows or Linux. Closing the lid (sleep) stops the capture and clears the buffer.
-
-## Requirements
-
-- macOS 15 or later
-- Swift 6 (Xcode or the Command Line Tools: `xcode-select --install`)
-
-## Install
-
-```sh
-git clone https://github.com/drakeula/Clipula.git
-cd Clipula
-./build.sh
-```
-
-`build.sh` builds a release version, runs Clipula's self-test, and installs `Clipula.app` to `/Applications`. The first time it runs, macOS asks for Screen Recording permission. Turn it on, then reopen the app.
-
-The app is ad-hoc signed, so macOS treats each new build as a new app. After you rebuild, you'll need to grant Screen Recording permission again, and the current buffer is cleared.
 
 ## Usage
 
