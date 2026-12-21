@@ -2,12 +2,18 @@
 
 A tiny replay-buffer clipper for macOS. It keeps the last few minutes of your game recording in the background, and when something worth keeping happens you press a hotkey to save it as an MP4.
 
-## Requirements
-
-- macOS 15 or later
-- Swift 6 (Xcode or the Command Line Tools: `xcode-select --install`)
-
 ## Install
+
+Requires macOS 15 or later. Works on Apple silicon and Intel Macs.
+
+1. Download `Clipula.zip` from the [latest release](https://github.com/drakeula/Clipula/releases/latest).
+2. Unzip it and drag `Clipula.app` into your Applications folder.
+3. Open Clipula. macOS will block it the first time, because the app isn't signed with an Apple developer certificate. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway**.
+4. When macOS asks for Screen Recording permission, turn it on, then reopen Clipula.
+
+### Build from source
+
+You'll need Swift 6 (Xcode or the Command Line Tools: `xcode-select --install`).
 
 ```sh
 git clone https://github.com/drakeula/Clipula.git
@@ -15,9 +21,9 @@ cd Clipula
 ./build.sh
 ```
 
-`build.sh` builds a release version, runs Clipula's self-test, and installs `Clipula.app` to `/Applications`. The first time it runs, macOS asks for Screen Recording permission. Turn it on, then reopen the app.
+`build.sh` builds a release version, runs Clipula's self-test, and installs `Clipula.app` to `/Applications`.
 
-The app is ad-hoc signed, so macOS treats each new build as a new app. After you rebuild, you'll need to grant Screen Recording permission again, and the current buffer is cleared.
+The app is ad-hoc signed, so macOS treats each new build as a new app. After you rebuild or update, you'll need to grant Screen Recording permission again, and the current buffer is cleared.
 
 ## Features
 
