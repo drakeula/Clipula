@@ -43,17 +43,6 @@ Clipula is about 1,600 lines of Swift with no third-party dependencies. The inst
 
 On an M5 Pro MacBook Pro, recording a game at the Small preset (1080p30) uses about 8–10% of one CPU core and about 100 MB of RAM.
 
-## Why use it
-
-- **It stays out of your game.** Clipula doesn't inject into games, draw overlays, or watch your keyboard. Hotkeys go through macOS's system hotkey API, which only delivers the key combos Clipula registered. It never asks for Accessibility or Input Monitoring permission, only Screen Recording, plus Microphone if you turn the mic on. That keeps it clear of the techniques anticheat systems tend to look for, though no one can promise how every anticheat will behave.
-- **Your clips stay yours.** Nothing is uploaded, there's no account and no telemetry, and clips are saved to a folder you choose (`~/Movies/Clips` by default).
-- **It's small enough to read.** The whole app is a handful of Swift files, so you can check exactly what it does before you run it.
-- **It's built for Macs.** It uses Apple's own frameworks instead of a cross-platform engine, which is a big part of why it's so light.
-
-## What it doesn't do
-
-Clipula is deliberately small. It doesn't upload or share clips, edit beyond trimming, stream, take screenshots or run on Windows or Linux. Closing the lid (sleep) stops the capture and clears the buffer.
-
 ## Usage
 
 1. Open Clipula. It starts recording right away (you can turn that off in Settings).
