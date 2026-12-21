@@ -7,7 +7,8 @@ cd "${0:A:h}"
 
 swift build -c release
 BIN=$(swift build -c release --show-bin-path)
-$BIN/Clipula --selftest
+# SKIP_SELFTEST=1: for CI, whose virtual Macs have no video hardware, so the test fails there.
+[[ -n "$SKIP_SELFTEST" ]] || $BIN/Clipula --selftest
 EXE=$BIN/Clipula
 
 if [[ "$1" == "--package" ]]; then
