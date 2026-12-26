@@ -245,7 +245,7 @@ struct CaptureTab: View {
 
 struct AudioTab: View {
     @ObservedObject var m = AppModel.shared
-    @StateObject private var meter = MicMeter()
+    @State private var meter = MicMeter()  // not observed here: redrawing the whole tab per level change leaked ~700 MB/hour
     @State private var apps: [(id: String, name: String)] = []
     @State private var mics: [AVCaptureDevice] = []
 
@@ -277,13 +277,7 @@ struct AudioTab: View {
                     Text("System default").tag(String?.none)
                     ForEach(mics, id: \.uniqueID) { Text($0.localizedName).tag(Optional($0.uniqueID)) }
                 }
-                LabeledContent("Level") {
-                    if meter.available {
-                        ProgressView(value: meter.level).tint(.green).frame(width: 200)
-                    } else {
-                        Text("Turn on the mic to test it").foregroundStyle(.secondary)
-                    }
-                }
+                LabeledContent("Level") { MicLevel(meter: meter) }
             }
             Section { Footnote(text: "Your voice is mixed into the clip's soundtrack. Changing these restarts recording and clears the buffer.") }
         }
@@ -301,12 +295,25 @@ struct AudioTab: View {
     }
 }
 
+private struct MicLevel: View {
+    @ObservedObject var meter: MicMeter
+
+    var body: some View {
+        if meter.available {
+            ProgressView(value: meter.level).tint(.green).frame(width: 200)
+        } else {
+            Text("Turn on the mic to test it").foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// Live input level for the selected mic (only while the Audio tab is open).
 final class MicMeter: NSObject, ObservableObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     @Published var level = 0.0
     @Published var available = false
     private var session: AVCaptureSession?
     private let q = DispatchQueue(label: "clipula.meter")
+    private var lastUpdate = 0.0  // only touched on `q`
 
     func start(_ id: String?) {
         stop()
@@ -328,6 +335,10 @@ final class MicMeter: NSObject, ObservableObject, AVCaptureAudioDataOutputSample
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
+        // Audio arrives ~90 times a second; 10 updates are plenty for a level bar.
+        let now = CACurrentMediaTime()
+        guard now - lastUpdate >= 0.1 else { return }
+        lastUpdate = now
         let db = connection.audioChannels.first?.averagePowerLevel ?? -100
         let v = max(0, min(1, Double(db + 60) / 60))
         DispatchQueue.main.async { self.level = v }
